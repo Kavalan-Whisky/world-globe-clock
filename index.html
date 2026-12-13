@@ -1,0 +1,391 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>世界時鐘地球儀 — 現在，地球的另一邊</title>
+<meta name="description" content="可拖曳旋轉的地球儀、晝夜線與 16 個城市的即時時鐘。">
+<style>
+:root{--bg:#081426;--bg2:#0d2140;--card:#10294d;--line:#1f4270;--ink:#eaf2ff;--muted:#9db8dc;--gold:#f2c14e;--cyan:#4fd1e8;--radius:18px}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,"PingFang TC","Microsoft JhengHei",system-ui,sans-serif;background:radial-gradient(900px 520px at 85% -10%,#1b447c 0,transparent 60%),linear-gradient(180deg,var(--bg),var(--bg2));color:var(--ink);min-height:100vh}
+.wrap{max-width:1020px;margin:0 auto;padding:20px 16px 48px}
+header{text-align:center;padding:18px 0 6px}
+h1{margin:4px 0;font-size:clamp(27px,6vw,40px);letter-spacing:.05em}
+.sub{color:var(--muted);margin:0 0 16px}
+.globeBox{background:rgba(16,41,77,.55);border:1px solid var(--line);border-radius:22px;padding:14px;text-align:center}
+canvas#globe{width:min(88vw,520px);height:min(88vw,520px);touch-action:none;cursor:grab;border-radius:50%}
+canvas#globe:active{cursor:grabbing}
+.controls{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-top:12px}
+.btn{border:1.5px solid var(--line);background:#14335f;color:var(--ink);border-radius:999px;padding:9px 16px;font:inherit;font-weight:700;cursor:pointer}
+.btn[aria-pressed=true]{background:var(--gold);border-color:var(--gold);color:#3a2a05}
+.btn:active{transform:scale(.97)}
+.detail{margin-top:12px;color:var(--muted);line-height:1.7;min-height:52px}
+.detail b{color:var(--gold);font-size:19px}
+.detail .bigtime{font-size:30px;font-weight:900;color:var(--ink);font-variant-numeric:tabular-nums}
+.toolbar{display:flex;gap:8px;flex-wrap:wrap;margin:20px 0 12px;align-items:center}
+.toolbar input{flex:1;min-width:180px;padding:12px 14px;border-radius:999px;border:1.5px solid var(--line);background:#0b1f3d;color:var(--ink);font:inherit}
+.toolbar input::placeholder{color:#6d8ab3}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(205px,1fr));gap:12px}
+.city{background:linear-gradient(160deg,#12315c,#0d2447);border:1.5px solid var(--line);border-radius:var(--radius);padding:15px;cursor:pointer;text-align:left;color:var(--ink);font:inherit;width:100%}
+.city:hover{border-color:var(--cyan)}
+.city.selected{border-color:var(--gold);box-shadow:0 0 0 3px rgba(242,193,78,.3)}
+.city .top{display:flex;justify-content:space-between;align-items:flex-start;gap:6px}
+.city h3{margin:0;font-size:18px}
+.city .en{color:var(--muted);font-size:12.5px}
+.star{background:none;border:0;font-size:20px;cursor:pointer;padding:0 2px;color:#5b7ca8}
+.star.on{color:var(--gold)}
+.city .time{font-size:32px;font-weight:900;font-variant-numeric:tabular-nums;margin:8px 0 2px;letter-spacing:.02em}
+.city .meta{color:var(--muted);font-size:13.5px;line-height:1.65}
+.empty{text-align:center;color:var(--muted);padding:30px}
+footer{color:#7e9cc4;font-size:13px;line-height:1.75;text-align:center;margin-top:26px}
+.legend{display:flex;gap:16px;justify-content:center;flex-wrap:wrap;color:var(--muted);font-size:13px;margin-top:8px}
+.dot{display:inline-block;width:11px;height:11px;border-radius:50%;vertical-align:-1px;margin-right:5px}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <div style="font-size:40px" aria-hidden="true">🌍</div>
+  <h1>世界時鐘地球儀</h1>
+  <p class="sub">拖曳地球儀旋轉，點一個城市飛過去——看看地球另一邊現在是白天還是深夜。</p>
+</header>
+
+<section class="globeBox" aria-label="地球儀">
+  <canvas id="globe" width="640" height="640" aria-label="可拖曳旋轉的地球儀，顯示晝夜線與城市位置"></canvas>
+  <div class="legend">
+    <span><i class="dot" style="background:#8fd18b"></i>陸地（白天）</span>
+    <span><i class="dot" style="background:#33507e"></i>陸地（夜晚）</span>
+    <span><i class="dot" style="background:#f2c14e"></i>城市</span>
+    <span>☀️ 直射點約在 <span id="sunInfo">—</span></span>
+  </div>
+  <div class="controls">
+    <button class="btn" id="spinBtn" aria-pressed="true">🔄 自動旋轉</button>
+    <button class="btn" id="homeBtn">🏠 回到台北</button>
+    <button class="btn" id="favFilterBtn" aria-pressed="false">⭐ 只看收藏</button>
+  </div>
+  <div class="detail" id="detail"></div>
+</section>
+
+<div class="toolbar">
+  <input type="search" id="search" placeholder="🔍 搜尋城市（中文或英文，例如：倫敦 / London）" aria-label="搜尋城市">
+</div>
+<div class="grid" id="grid"></div>
+<div class="empty" id="empty" hidden>找不到符合的城市，換個關鍵字試試。</div>
+
+<footer>
+  免責聲明：晝夜線（晨昏線）為近似計算——以日期推算太陽赤緯、忽略大氣折射與地形，僅供視覺參考，不是天文級精度；陸地形狀為簡化點陣。城市時間以你裝置的系統時間與瀏覽器時區資料（Intl）換算，若裝置時間不準，顯示也會跟著不準。收藏城市只存在這台裝置的瀏覽器裡。
+</footer>
+</div>
+
+<script>
+(function(){
+'use strict';
+var CITIES=[
+ {id:'taipei',name:'台北',en:'Taipei',country:'台灣',lat:25.03,lon:121.57,tz:'Asia/Taipei'},
+ {id:'tokyo',name:'東京',en:'Tokyo',country:'日本',lat:35.68,lon:139.69,tz:'Asia/Tokyo'},
+ {id:'seoul',name:'首爾',en:'Seoul',country:'韓國',lat:37.57,lon:126.98,tz:'Asia/Seoul'},
+ {id:'singapore',name:'新加坡',en:'Singapore',country:'新加坡',lat:1.35,lon:103.82,tz:'Asia/Singapore'},
+ {id:'bangkok',name:'曼谷',en:'Bangkok',country:'泰國',lat:13.76,lon:100.50,tz:'Asia/Bangkok'},
+ {id:'mumbai',name:'孟買',en:'Mumbai',country:'印度',lat:19.08,lon:72.88,tz:'Asia/Kolkata'},
+ {id:'dubai',name:'杜拜',en:'Dubai',country:'阿聯酋',lat:25.20,lon:55.27,tz:'Asia/Dubai'},
+ {id:'cairo',name:'開羅',en:'Cairo',country:'埃及',lat:30.04,lon:31.24,tz:'Africa/Cairo'},
+ {id:'london',name:'倫敦',en:'London',country:'英國',lat:51.51,lon:-0.13,tz:'Europe/London'},
+ {id:'paris',name:'巴黎',en:'Paris',country:'法國',lat:48.86,lon:2.35,tz:'Europe/Paris'},
+ {id:'saopaulo',name:'聖保羅',en:'São Paulo',country:'巴西',lat:-23.55,lon:-46.63,tz:'America/Sao_Paulo'},
+ {id:'newyork',name:'紐約',en:'New York',country:'美國',lat:40.71,lon:-74.01,tz:'America/New_York'},
+ {id:'chicago',name:'芝加哥',en:'Chicago',country:'美國',lat:41.88,lon:-87.63,tz:'America/Chicago'},
+ {id:'losangeles',name:'洛杉磯',en:'Los Angeles',country:'美國',lat:34.05,lon:-118.24,tz:'America/Los_Angeles'},
+ {id:'vancouver',name:'溫哥華',en:'Vancouver',country:'加拿大',lat:49.28,lon:-123.12,tz:'America/Vancouver'},
+ {id:'honolulu',name:'檀香山',en:'Honolulu',country:'美國・夏威夷',lat:21.31,lon:-157.86,tz:'Pacific/Honolulu'},
+ {id:'sydney',name:'雪梨',en:'Sydney',country:'澳洲',lat:-33.87,lon:151.21,tz:'Australia/Sydney'},
+ {id:'auckland',name:'奧克蘭',en:'Auckland',country:'紐西蘭',lat:-36.85,lon:174.76,tz:'Pacific/Auckland'}
+];
+/* Simplified continent outlines [lon,lat] — coarse on purpose, rendered as a dot grid. */
+var LAND=[
+ [[-168,66],[-145,70],[-128,70],[-112,68],[-96,69],[-86,66],[-80,62],[-77,57],[-65,50],[-59,46],[-66,44],[-70,42],[-74,39],[-76,35],[-80,31],[-81,25],[-84,30],[-89,30],[-94,29],[-97,26],[-97,22],[-94,18],[-90,21],[-87,21],[-88,16],[-84,10],[-79,9],[-82,14],[-89,14],[-95,16],[-103,19],[-108,23],[-112,28],[-116,32],[-121,36],[-124,44],[-128,51],[-136,57],[-148,61],[-160,58],[-166,60]],
+ [[-58,64],[-46,60],[-33,67],[-22,70],[-24,77],[-38,81],[-54,77],[-58,70]],
+ [[-79,9],[-72,12],[-63,10],[-52,5],[-44,-2],[-35,-8],[-38,-15],[-40,-22],[-47,-25],[-52,-33],[-58,-39],[-64,-41],[-65,-46],[-68,-51],[-68,-55],[-71,-54],[-74,-50],[-73,-43],[-72,-36],[-71,-29],[-70,-20],[-70,-18],[-75,-15],[-79,-8],[-81,-4],[-80,1],[-77,4]],
+ [[-17,15],[-11,27],[-6,35],[3,37],[10,37],[19,30],[30,31],[34,28],[38,21],[43,12],[51,12],[49,4],[42,-4],[40,-14],[36,-21],[33,-27],[27,-34],[19,-35],[17,-29],[13,-18],[12,-6],[9,4],[-7,4],[-13,8]],
+ [[-9,43],[-9,37],[-2,37],[3,42],[7,44],[12,45],[18,40],[20,42],[23,36],[27,37],[28,41],[33,46],[40,47],[48,51],[50,56],[45,61],[50,68],[41,67],[33,70],[19,69],[12,65],[5,61],[5,58],[8,55],[3,53],[-1,50],[-5,48],[-2,44]],
+ [[-6,50],[-3,53],[-4,58],[-8,55],[-7,51]],
+ [[27,37],[30,36],[36,36],[36,30],[39,21],[43,12],[45,12],[52,15],[55,17],[59,22],[56,26],[52,26],[50,29],[48,30],[44,29],[40,31],[38,36]],
+ [[36,41],[41,41],[48,42],[54,46],[51,51],[50,56],[45,61],[50,68],[60,69],[75,72],[90,75],[108,74],[128,72],[150,70],[170,67],[179,65],[171,60],[160,54],[157,51],[143,51],[141,45],[137,36],[130,33],[129,35],[126,38],[122,38],[120,31],[121,25],[114,22],[109,19],[108,12],[105,8],[101,6],[99,9],[95,16],[92,21],[89,22],[86,20],[80,14],[77,8],[74,14],[72,20],[67,24],[61,25],[57,27],[52,26],[50,29],[48,30],[44,29],[39,31],[36,36],[30,36],[27,37],[30,41]],
+ [[113,-22],[114,-29],[115,-34],[119,-35],[125,-33],[131,-32],[135,-35],[138,-36],[140,-38],[145,-38],[150,-37],[153,-28],[153,-22],[147,-19],[143,-13],[142,-11],[141,-14],[136,-12],[132,-11],[127,-14],[122,-17],[118,-20]],
+ [[167,-46],[171,-42],[174,-37],[178,-38],[176,-40],[174,-42],[169,-47]],
+ [[130,31],[132,33],[135,34],[138,35],[140,36],[141,40],[142,44],[143,43],[141,41],[140,37],[137,35],[133,34],[131,32]],
+ [[47,-13],[50,-16],[49,-21],[47,-25],[45,-25],[44,-19],[45,-15]],
+ [[95,5],[100,1],[104,-2],[106,-6],[102,-4],[97,2]],
+ [[109,1],[113,4],[118,2],[119,-2],[114,-3],[110,-2]],
+ [[120,25.3],[121.9,25.3],[122,24],[121,22],[120.1,22.6],[120,24]],
+ [[131,-1],[136,-2],[141,-3],[146,-6],[150,-9],[146,-8],[140,-8],[135,-4],[131,-3]]
+];
+function pointInPolygon(lon,lat,poly){
+  var inside=false;
+  for(var i=0,j=poly.length-1;i<poly.length;j=i++){
+    var xi=poly[i][0],yi=poly[i][1],xj=poly[j][0],yj=poly[j][1];
+    if(((yi>lat)!==(yj>lat)) && (lon < (xj-xi)*(lat-yi)/(yj-yi)+xi)) inside=!inside;
+  }
+  return inside;
+}
+function isLand(lat,lon){
+  for(var i=0;i<LAND.length;i++) if(pointInPolygon(lon,lat,LAND[i])) return true;
+  return false;
+}
+var _dots=null;
+function landDots(){
+  if(_dots) return _dots;
+  _dots=[];
+  for(var lat=78;lat>=-58;lat-=2.5){
+    for(var lon=-180;lon<180;lon+=2.5){
+      if(isLand(lat,lon)) _dots.push([lat,lon]);
+    }
+  }
+  return _dots;
+}
+var D2R=Math.PI/180;
+function normLon(lon){ while(lon>180)lon-=360; while(lon<=-180)lon+=360; return lon; }
+function project(lat,lon,centerLat,centerLon){
+  var phi=lat*D2R, lam=normLon(lon-centerLon)*D2R, phi0=centerLat*D2R;
+  var cosc=Math.sin(phi0)*Math.sin(phi)+Math.cos(phi0)*Math.cos(phi)*Math.cos(lam);
+  return {
+    x:Math.cos(phi)*Math.sin(lam),
+    y:Math.cos(phi0)*Math.sin(phi)-Math.sin(phi0)*Math.cos(phi)*Math.cos(lam),
+    visible:cosc>0, cosc:cosc
+  };
+}
+function solarPosition(date){
+  var d=date||new Date();
+  var start=Date.UTC(d.getUTCFullYear(),0,0);
+  var dayOfYear=Math.floor((Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate())-start)/864e5);
+  var decl=-23.44*Math.cos((360/365)*(dayOfYear+10)*D2R);
+  var utcHours=d.getUTCHours()+d.getUTCMinutes()/60+d.getUTCSeconds()/3600;
+  var lon=normLon((12-utcHours)*15);
+  return {lat:decl,lon:lon,declination:decl,dayOfYear:dayOfYear};
+}
+function isDayAt(lat,lon,date){
+  var sun=solarPosition(date);
+  var phi=lat*D2R, dec=sun.lat*D2R, H=normLon(lon-sun.lon)*D2R;
+  var cosZenith=Math.sin(phi)*Math.sin(dec)+Math.cos(phi)*Math.cos(dec)*Math.cos(H);
+  return cosZenith>0;
+}
+function tzOffsetMinutes(tz,date){
+  var d=date||new Date();
+  var parts=new Intl.DateTimeFormat('en-US',{timeZone:tz,hour12:false,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit'}).formatToParts(d);
+  var m={}; parts.forEach(function(p){m[p.type]=p.value;});
+  var asUTC=Date.UTC(+m.year,+m.month-1,+m.day,(+m.hour)%24,+m.minute,+m.second);
+  return Math.round((asUTC-d.getTime())/60000);
+}
+function formatOffset(mins){
+  var sign=mins<0?'−':'+'; var a=Math.abs(mins);
+  var h=Math.floor(a/60), mm=a%60;
+  return 'UTC'+sign+h+(mm?':'+String(mm).padStart(2,'0'):'');
+}
+function cityInfo(city,date){
+  var d=date||new Date();
+  var time=new Intl.DateTimeFormat('zh-Hant',{timeZone:city.tz,hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false}).format(d);
+  var dateStr=new Intl.DateTimeFormat('zh-Hant',{timeZone:city.tz,month:'numeric',day:'numeric',weekday:'short'}).format(d);
+  var hour=+new Intl.DateTimeFormat('en-US',{timeZone:city.tz,hour:'2-digit',hour12:false}).format(d)%24;
+  var off=tzOffsetMinutes(city.tz,d);
+  return {id:city.id,time:time,date:dateStr,hour:hour,offsetMinutes:off,offset:formatOffset(off),
+          isDay:isDayAt(city.lat,city.lon,d), icon:isDayAt(city.lat,city.lon,d)?'☀️':'🌙'};
+}
+function searchCities(q){
+  q=String(q||'').trim().toLowerCase();
+  if(!q) return CITIES.slice();
+  return CITIES.filter(function(c){
+    return c.name.indexOf(q)>=0 || c.en.toLowerCase().indexOf(q)>=0 || c.country.indexOf(q)>=0;
+  });
+}
+var FAV_KEY='world-globe-clock-favs';
+function loadFavs(){
+  try{ var a=JSON.parse(localStorage.getItem(FAV_KEY)||'[]'); return Array.isArray(a)?a.filter(function(id){return CITIES.some(function(c){return c.id===id;});}):[]; }
+  catch(e){ return []; }
+}
+function toggleFav(id){
+  var favs=loadFavs(); var i=favs.indexOf(id);
+  if(i>=0) favs.splice(i,1); else if(CITIES.some(function(c){return c.id===id;})) favs.push(id);
+  try{ localStorage.setItem(FAV_KEY,JSON.stringify(favs)); }catch(e){}
+  renderGrid();
+  return favs;
+}
+
+/* ---------- UI ---------- */
+var center={lat:23,lon:121}, target=null, spinning=true, selectedId='taipei', favOnly=false, query='';
+var $=function(id){return document.getElementById(id);};
+function esc(s){return String(s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
+function cityById(id){ for(var i=0;i<CITIES.length;i++) if(CITIES[i].id===id) return CITIES[i]; return null; }
+function setCenter(lat,lon){ center.lat=Math.max(-80,Math.min(80,lat)); center.lon=normLon(lon); draw(); return {lat:center.lat,lon:center.lon}; }
+function selectCity(id){
+  var c=cityById(id); if(!c) return null;
+  selectedId=id; target={lat:c.lat,lon:c.lon};
+  renderGrid(); renderDetail();
+  return c;
+}
+function renderDetail(){
+  var c=cityById(selectedId); if(!c) return;
+  var info=cityInfo(c,new Date());
+  $('detail').innerHTML='<b>'+info.icon+' '+esc(c.name)+'</b>（'+esc(c.country)+' · '+esc(c.en)+'）<br>'+
+    '<span class="bigtime">'+info.time+'</span><br>'+esc(info.date)+' · '+info.offset+
+    ' · '+(info.isDay?'白天':'夜晚')+' · 緯度 '+c.lat.toFixed(1)+'°，經度 '+c.lon.toFixed(1)+'°';
+}
+function visibleCities(){
+  var list=searchCities(query);
+  var favs=loadFavs();
+  if(favOnly) list=list.filter(function(c){return favs.indexOf(c.id)>=0;});
+  return list.slice().sort(function(a,b){
+    var fa=favs.indexOf(a.id)>=0?0:1, fb=favs.indexOf(b.id)>=0?0:1;
+    return fa-fb;
+  });
+}
+function renderGrid(){
+  var grid=$('grid'); if(!grid) return;
+  var list=visibleCities(), favs=loadFavs(), nowD=new Date();
+  $('empty').hidden=list.length>0;
+  grid.innerHTML=list.map(function(c){
+    var info=cityInfo(c,nowD); var fav=favs.indexOf(c.id)>=0;
+    return '<button type="button" class="city'+(c.id===selectedId?' selected':'')+'" data-city="'+c.id+'">'+
+      '<span class="top"><span><h3>'+info.icon+' '+esc(c.name)+'</h3><span class="en">'+esc(c.en)+' · '+esc(c.country)+'</span></span>'+
+      '<span class="star'+(fav?' on':'')+'" data-star="'+c.id+'" title="收藏">'+(fav?'★':'☆')+'</span></span>'+
+      '<div class="time">'+info.time.slice(0,5)+'<span style="font-size:17px;color:var(--muted)">:'+info.time.slice(6,8)+'</span></div>'+
+      '<div class="meta">'+esc(info.date)+' · '+info.offset+'<br>'+(info.isDay?'☀️ 白天':'🌙 夜晚')+'</div></button>';
+  }).join('');
+  Array.prototype.forEach.call(grid.querySelectorAll('[data-city]'),function(el){
+    el.addEventListener('click',function(e){
+      var star=e.target.closest?e.target.closest('[data-star]'):null;
+      if(star){ toggleFav(star.getAttribute('data-star')); return; }
+      selectCity(el.getAttribute('data-city'));
+      try{window.scrollTo({top:0,behavior:'smooth'});}catch(e){}
+    });
+  });
+}
+function draw(){
+  var canvas=$('globe'); if(!canvas||!canvas.getContext) return;
+  var ctx=null; try{ ctx=canvas.getContext('2d'); }catch(e){}
+  if(!ctx) return;
+  var W=canvas.width,H=canvas.height,cx=W/2,cy=H/2,R=Math.min(W,H)/2-14;
+  var nowD=new Date(), sun=solarPosition(nowD);
+  ctx.clearRect(0,0,W,H);
+  var grad=ctx.createRadialGradient(cx-R*0.4,cy-R*0.4,R*0.1,cx,cy,R);
+  grad.addColorStop(0,'#1d4e86'); grad.addColorStop(1,'#0a2347');
+  ctx.beginPath(); ctx.arc(cx,cy,R,0,Math.PI*2); ctx.fillStyle=grad; ctx.fill();
+  /* night shading: sample grid, darken where night */
+  ctx.save();
+  ctx.beginPath(); ctx.arc(cx,cy,R,0,Math.PI*2); ctx.clip();
+  var step=4;
+  for(var lat=-84;lat<=84;lat+=step){
+    for(var lon=-180;lon<180;lon+=step){
+      var p=project(lat,lon,center.lat,center.lon);
+      if(!p.visible) continue;
+      if(!isDayAt(lat,lon,nowD)){
+        ctx.fillStyle='rgba(3,10,26,0.42)';
+        var sz=R*step*D2R*1.15;
+        ctx.fillRect(cx+p.x*R-sz/2,cy-p.y*R-sz/2,sz,sz);
+      }
+    }
+  }
+  /* graticule */
+  ctx.strokeStyle='rgba(140,190,240,0.20)'; ctx.lineWidth=1;
+  var la,lo,pp,started;
+  for(la=-60;la<=60;la+=20){
+    ctx.beginPath(); started=false;
+    for(lo=-180;lo<=180;lo+=3){ pp=project(la,lo,center.lat,center.lon);
+      if(pp.visible){ if(!started){ctx.moveTo(cx+pp.x*R,cy-pp.y*R);started=true;} else ctx.lineTo(cx+pp.x*R,cy-pp.y*R);} else started=false; }
+    ctx.stroke();
+  }
+  for(lo=-180;lo<180;lo+=20){
+    ctx.beginPath(); started=false;
+    for(la=-85;la<=85;la+=3){ pp=project(la,lo,center.lat,center.lon);
+      if(pp.visible){ if(!started){ctx.moveTo(cx+pp.x*R,cy-pp.y*R);started=true;} else ctx.lineTo(cx+pp.x*R,cy-pp.y*R);} else started=false; }
+    ctx.stroke();
+  }
+  /* land dots */
+  var dots=landDots();
+  for(var i=0;i<dots.length;i++){
+    var dp=project(dots[i][0],dots[i][1],center.lat,center.lon);
+    if(!dp.visible) continue;
+    ctx.fillStyle=isDayAt(dots[i][0],dots[i][1],nowD)?'#8fd18b':'#33507e';
+    ctx.beginPath(); ctx.arc(cx+dp.x*R,cy-dp.y*R,Math.max(1.6,R*0.0085),0,Math.PI*2); ctx.fill();
+  }
+  /* subsolar point */
+  var sp=project(sun.lat,sun.lon,center.lat,center.lon);
+  if(sp.visible){
+    ctx.font=Math.round(R*0.11)+'px serif'; ctx.textAlign='center'; ctx.textBaseline='middle';
+    ctx.fillText('☀️',cx+sp.x*R,cy-sp.y*R);
+  }
+  /* city markers */
+  CITIES.forEach(function(c){
+    var mp=project(c.lat,c.lon,center.lat,center.lon);
+    if(!mp.visible) return;
+    var x=cx+mp.x*R,y=cy-mp.y*R, sel=c.id===selectedId;
+    ctx.beginPath(); ctx.arc(x,y,sel?7:4.5,0,Math.PI*2);
+    ctx.fillStyle=sel?'#f2c14e':'#ffe9a8'; ctx.fill();
+    ctx.strokeStyle='#7a5510'; ctx.lineWidth=1.2; ctx.stroke();
+    if(sel||mp.cosc>0.55){
+      ctx.font='700 '+Math.round(R*0.052)+'px sans-serif'; ctx.textAlign='left'; ctx.textBaseline='middle';
+      ctx.fillStyle='rgba(4,16,34,0.75)';
+      var tw=ctx.measureText(c.name).width;
+      ctx.fillRect(x+8,y-11,tw+8,22);
+      ctx.fillStyle='#fff'; ctx.fillText(c.name,x+12,y);
+    }
+  });
+  ctx.restore();
+  ctx.beginPath(); ctx.arc(cx,cy,R,0,Math.PI*2);
+  ctx.strokeStyle='rgba(120,190,255,0.65)'; ctx.lineWidth=2; ctx.stroke();
+  var si=$('sunInfo');
+  if(si) si.textContent='緯度 '+sun.lat.toFixed(1)+'°，經度 '+sun.lon.toFixed(1)+'°';
+}
+function tick(){
+  if(target){
+    var dLat=target.lat-center.lat, dLon=normLon(target.lon-center.lon);
+    if(Math.abs(dLat)<0.4&&Math.abs(dLon)<0.4){ center={lat:target.lat,lon:target.lon}; target=null; }
+    else { center.lat+=dLat*0.12; center.lon=normLon(center.lon+dLon*0.12); }
+  }else if(spinning){
+    center.lon=normLon(center.lon+0.12);
+  }
+  draw(); renderDetail();
+}
+function init(){
+  renderGrid(); renderDetail(); draw();
+  setInterval(function(){ tick(); },100);
+  setInterval(function(){ renderGrid(); },1000);
+  $('spinBtn').addEventListener('click',function(){
+    spinning=!spinning; this.setAttribute('aria-pressed',String(spinning));
+    this.textContent=spinning?'🔄 自動旋轉':'⏸️ 已暫停旋轉';
+  });
+  $('homeBtn').addEventListener('click',function(){ selectCity('taipei'); });
+  $('favFilterBtn').addEventListener('click',function(){
+    favOnly=!favOnly; this.setAttribute('aria-pressed',String(favOnly)); renderGrid();
+  });
+  $('search').addEventListener('input',function(){ query=this.value; renderGrid(); });
+  var canvas=$('globe'), dragging=false,lastX=0,lastY=0;
+  function down(x,y){ dragging=true; lastX=x; lastY=y; target=null; }
+  function move(x,y){
+    if(!dragging) return;
+    center.lon=normLon(center.lon-(x-lastX)*0.35);
+    center.lat=Math.max(-80,Math.min(80,center.lat+(y-lastY)*0.3));
+    lastX=x; lastY=y; draw();
+  }
+  canvas.addEventListener('pointerdown',function(e){ down(e.clientX,e.clientY); });
+  canvas.addEventListener('pointermove',function(e){ move(e.clientX,e.clientY); });
+  canvas.addEventListener('pointerup',function(){ dragging=false; });
+  canvas.addEventListener('pointercancel',function(){ dragging=false; });
+  canvas.addEventListener('pointerleave',function(){ dragging=false; });
+}
+init(); /* script is at end of body: DOM is ready */
+
+window.__app={
+  CITIES:CITIES, LAND:LAND,
+  project:project, solarPosition:solarPosition, isDayAt:isDayAt,
+  cityInfo:cityInfo, tzOffsetMinutes:tzOffsetMinutes, formatOffset:formatOffset,
+  searchCities:searchCities, toggleFav:toggleFav, loadFavs:loadFavs,
+  landDots:landDots, isLand:isLand, pointInPolygon:pointInPolygon, normLon:normLon,
+  setCenter:setCenter, getCenter:function(){return {lat:center.lat,lon:center.lon};},
+  selectCity:selectCity, getSelected:function(){return selectedId;},
+  setSpinning:function(v){spinning=!!v;}, isSpinning:function(){return spinning;},
+  draw:draw, renderGrid:renderGrid
+};
+})();
+</script>
+</body>
+</html>
